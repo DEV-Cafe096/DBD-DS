@@ -1,0 +1,12 @@
+{
+  "name": "dbd-discord-webhooks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test:discord": "node src/index.js --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
