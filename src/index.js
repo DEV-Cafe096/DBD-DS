@@ -18,27 +18,49 @@ function pickBlocks(blocks) {
   const out = [];
   let size = 0;
   for (const b of blocks) {
-    if (size + b.text.length > SOURCE_LIMIT) {
+    const length = b.text.length + (b.label?.length ?? 0);
+    if (size + length > SOURCE_LIMIT) {
       if (!out.length) out.push({ ...b, text: b.text.slice(0, SOURCE_LIMIT) });
       return { blocks: out, truncated: true };
     }
     out.push(b);
-    size += b.text.length + 3;
+    size += length + 4;
   }
   return { blocks: out, truncated: false };
 }
 
+function line(b) {
+  const text = b.label ? `**${b.label}** ${b.text}` : b.text;
+  if (b.type === 'h') return `__**${text}**__`;
+  if (b.type === 'li') return `• ${text}`;
+  if (b.type === 'quote') return `> ${text}`;
+  return text;
+}
+
 function render(blocks) {
   return blocks
-    .map(b => (b.type === 'h' ? `\n**${b.text}**` : b.type === 'li' ? `• ${b.text}` : b.text))
-    .join('\n')
-    .trim();
+    .map((b, i) => {
+      if (i === 0) return line(b);
+      const tight = b.type === 'li' && blocks[i - 1].type === 'li';
+      return (tight ? '\n' : '\n\n') + line(b);
+    })
+    .join('');
 }
 
 async function postNews(item) {
   const picked = pickBlocks(item.blocks);
-  const [title, ...texts] = await translate([item.title, ...picked.blocks.map(b => b.text)]);
-  const translated = picked.blocks.map((b, i) => ({ ...b, text: texts[i] ?? b.text }));
+  const entries = [item.title];
+  const refs = picked.blocks.map(b => ({
+    text: entries.push(b.text) - 1,
+    label: b.label ? entries.push(b.label) - 1 : null
+  }));
+  const out = await translate(entries);
+  const title = out[0];
+  const translated = picked.blocks.map((b, i) => ({
+    ...b,
+    text: out[refs[i].text] ?? b.text,
+    label: b.label ? out[refs[i].label] ?? b.label : null
+  }));
 
   let body = render(translated);
   let truncated = picked.truncated;
@@ -72,7 +94,7 @@ async function postCode(found, source) {
   lines.push(`[Ver anúncio original](${source.url})`);
 
   await sendWebhook(CODES_HOOK, {
-    content: [CODES_PING, `\`${found.code}\``].filter(Boolean).join(' '),
+    content: [CODES_PING, found.code].filter(Boolean).join('\n'),
     allowed_mentions: { parse: ['roles', 'everyone'] },
     embeds: [
       {

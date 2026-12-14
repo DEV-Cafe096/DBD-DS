@@ -21,32 +21,53 @@ function firstImage(raw) {
   return m ? m[1].trim() : null;
 }
 
+const BOLD = /^(?:\[b\]|<b>|<strong>)([\s\S]*?)(?:\[\/b\]|<\/b>|<\/strong>)([\s\S]*)$/i;
+const ITALIC = /^(?:\[i\]|<i>|<em>)[\s\S]*(?:\[\/i\]|<\/i>|<\/em>)$/i;
+
+function strip(text) {
+  return decode(text.replace(/\[\/?[a-z0-9]+(?:[= ][^\]]*)?\]|<[^>]+>/gi, ''))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function classify(body, type) {
+  const inner = body.replace(/\[\/?u\]|<\/?u>/gi, '').trim();
+  const bold = inner.match(BOLD);
+
+  if (bold) {
+    const head = strip(bold[1]);
+    const rest = strip(bold[2]);
+    if (!rest && type === 'p' && head.length <= 100) return { type: 'h', text: head };
+    if (rest && head.length <= 60) return { type, label: head, text: rest };
+  }
+
+  if (type === 'p' && ITALIC.test(inner)) return { type: 'quote', text: strip(inner) };
+  return { type, text: strip(inner) };
+}
+
 export function toBlocks(raw) {
-  const text = decode(
-    raw
-      .replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, '')
-      .replace(/\[img[^\]]*\]/gi, '')
-      .replace(/\[(previewyoutube|video)[^\]]*\][\s\S]*?\[\/\1\]/gi, '')
-      .replace(/\[h[1-6]\]([\s\S]*?)\[\/h[1-6]\]/gi, `\n${H}$1\n`)
-      .replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, `\n${H}$1\n`)
-      .replace(/\[\*\]|<li[^>]*>/gi, `\n${L}`)
-      .replace(/\[\/\*\]/g, '')
-      .replace(/\[\/?(p|list|olist|quote|table|tr)\b[^\]]*\]|<\/?(p|ul|ol|br|div|li)\b[^>]*>/gi, '\n')
-      .replace(/\[url=[^\]]*\]([\s\S]*?)\[\/url\]/gi, '$1')
-      .replace(/\[\/?[a-z0-9]+(?:[= ][^\]]*)?\]/gi, '')
-      .replace(/<[^>]+>/g, '')
-  );
+  const text = raw
+    .replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, '')
+    .replace(/\[img[^\]]*\]/gi, '')
+    .replace(/\[(previewyoutube|video)[^\]]*\][\s\S]*?\[\/\1\]/gi, '')
+    .replace(/\[h[1-6]\]([\s\S]*?)\[\/h[1-6]\]/gi, `\n${H}$1\n`)
+    .replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, `\n${H}$1\n`)
+    .replace(/\[\*\]|<li[^>]*>/gi, `\n${L}`)
+    .replace(/\[\/\*\]/g, '')
+    .replace(/\[\/?(p|list|olist|quote|table|tr)\b[^\]]*\]|<\/?(p|ul|ol|br|div|li)\b[^>]*>/gi, '\n')
+    .replace(/\[url=[^\]]*\]([\s\S]*?)\[\/url\]/gi, '$1');
 
   const blocks = [];
   let pending = null;
   for (const line of text.split('\n')) {
-    const type = line.includes(H) ? 'h' : line.includes(L) ? 'li' : null;
-    const clean = line.replace(/[\u0001\u0002]/g, '').replace(/\s+/g, ' ').trim();
-    if (!clean) {
-      if (type) pending = type;
+    const marker = line.includes(H) ? 'h' : line.includes(L) ? 'li' : null;
+    const body = line.replace(/[\u0001\u0002]/g, '').trim();
+    if (!strip(body)) {
+      if (marker) pending = marker;
       continue;
     }
-    blocks.push({ type: type ?? pending ?? 'p', text: clean });
+    const type = marker ?? pending ?? 'p';
+    blocks.push(type === 'h' ? { type, text: strip(body) } : classify(body, type));
     pending = null;
   }
   return blocks;
